@@ -97,7 +97,8 @@ pub enum Event {
     CursorGrabReleased,
 
     /// The graphics device that draws the window was lost (for example after
-    /// a driver reset) and the window will not be redrawn anymore.
+    /// a driver reset); iced stops redrawing the window until a new device is
+    /// configured.
     ///
     /// Emitted once per window and device. iced does not recover on its own:
     /// the application can save its work and exit or offer a restart, or try
