@@ -474,15 +474,9 @@ impl graphics::Compositor for Compositor {
     }
 
     fn create_surface(&mut self, window: impl compositor::Window) -> Self::Surface {
-        let surface = self
-            .instance
+        self.instance
             .create_surface(wgpu::SurfaceTarget::Window(Box::new(window)))
-            .expect("Create surface");
-
-        #[cfg(all(target_os = "macos", feature = "metal"))]
-        keep_contents_unscaled(&surface);
-
-        surface
+            .expect("Create surface")
     }
 
     fn configure_surface(&mut self, surface: &mut Self::Surface, width: u32, height: u32) {
@@ -526,6 +520,11 @@ impl graphics::Compositor for Compositor {
                 color_space: wgpu::SurfaceColorSpace::Auto,
             },
         );
+
+        // After every configure: a wgpu with a surface scaling mode may reset
+        // the gravity there (gfx-rs/wgpu#10196).
+        #[cfg(all(target_os = "macos", feature = "metal"))]
+        keep_contents_unscaled(surface);
     }
 
     fn information(&self) -> compositor::Information {
