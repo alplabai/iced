@@ -70,11 +70,15 @@ impl DeviceHealth {
     /// Installs the lost and uncaptured error callbacks on the given device.
     ///
     /// Without them, `wgpu` panics on any uncaptured error.
-    pub(crate) fn install(self: &Arc<Self>, device: &wgpu::Device) {
+    ///
+    /// A loss also requests a redraw from the `shell`, so an idle window
+    /// reaches `present`, which reports the loss to the application.
+    pub(crate) fn install(self: &Arc<Self>, device: &wgpu::Device, shell: Shell) {
         let health = Arc::clone(self);
 
         device.set_device_lost_callback(move |reason, message| {
             health.mark_lost(reason, &message);
+            shell.request_redraw();
         });
 
         let health = Arc::clone(self);
@@ -921,8 +925,20 @@ mod tests {
             return;
         };
 
+        struct Redraws(Arc<AtomicU64>);
+
+        impl graphics::shell::Notifier for Redraws {
+            fn tick(&self) {}
+            fn request_redraw(&self) {
+                let _ = self.0.fetch_add(1, Ordering::Relaxed);
+            }
+            fn invalidate_layout(&self) {}
+        }
+
+        let redraws = Arc::new(AtomicU64::new(0));
+
         let health = Arc::new(DeviceHealth::default());
-        health.install(&device);
+        health.install(&device, Shell::new(Redraws(Arc::clone(&redraws))));
 
         assert!(!health.is_lost());
 
@@ -930,6 +946,7 @@ mod tests {
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
 
         assert!(health.is_lost());
+        assert_eq!(redraws.load(Ordering::Relaxed), 1);
     }
 
     #[test]

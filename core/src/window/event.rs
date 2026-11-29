@@ -96,6 +96,13 @@ pub enum Event {
     /// requested itself.
     CursorGrabReleased,
 
+    /// The graphics device that draws the window was lost (for example after
+    /// a driver reset) and the window will not be redrawn anymore.
+    ///
+    /// Emitted once per window. The renderer cannot recover in this process,
+    /// so the application should save its work and exit or offer a restart.
+    GraphicsDeviceLost,
+
     /// A file is being hovered over the window.
     ///
     /// When the user hovers multiple files at once, this event will be emitted
