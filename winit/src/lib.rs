@@ -2327,6 +2327,10 @@ fn run_action<'a, P, C>(
                     window.surface = new_compositor.create_surface(window.raw.clone());
                     window.configure_surface(&mut new_compositor);
 
+                    // A new device: a later loss must be reported again.
+                    window.is_device_lost = false;
+                    window.surface_error_at = None;
+
                     window
                 });
 

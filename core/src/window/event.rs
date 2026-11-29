@@ -99,8 +99,10 @@ pub enum Event {
     /// The graphics device that draws the window was lost (for example after
     /// a driver reset) and the window will not be redrawn anymore.
     ///
-    /// Emitted once per window. The renderer cannot recover in this process,
-    /// so the application should save its work and exit or offer a restart.
+    /// Emitted once per window and device. iced does not recover on its own:
+    /// the application can save its work and exit or offer a restart, or try
+    /// a new device with `iced::backend::configure`. A minimized or occluded
+    /// window may only receive it once it is shown again.
     GraphicsDeviceLost,
 
     /// A file is being hovered over the window.
