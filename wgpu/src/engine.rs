@@ -38,7 +38,7 @@ impl Engine {
         shell: Shell,
     ) -> Self {
         let health = Arc::new(DeviceHealth::default());
-        health.install(&device);
+        health.install(&device, shell.clone());
 
         Self {
             format,
