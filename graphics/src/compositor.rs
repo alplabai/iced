@@ -150,6 +150,12 @@ pub struct Information {
     pub adapter: String,
     /// Contains the graphics backend.
     pub backend: String,
+    /// Contains the name of the graphics API or renderer, for display (e.g. "DirectX 12").
+    pub api: String,
+    /// Contains the kind of device that draws.
+    pub device: backend::GraphicsDevice,
+    /// Contains why a preferred compositor is not used, if this one replaced it.
+    pub fallback: Option<String>,
 }
 
 #[cfg(debug_assertions)]
@@ -184,6 +190,9 @@ impl Compositor for () {
         Information {
             adapter: String::from("Null Renderer"),
             backend: String::from("Null"),
+            api: String::from("Null"),
+            device: backend::GraphicsDevice::Unknown,
+            fallback: None,
         }
     }
 

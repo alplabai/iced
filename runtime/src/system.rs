@@ -1,4 +1,6 @@
 //! Access the native system.
+pub use crate::core::backend::GraphicsDevice;
+
 use crate::core::theme;
 use crate::futures::futures::channel::oneshot;
 use crate::futures::subscription::{self, Subscription};
@@ -12,6 +14,9 @@ use std::sync::atomic;
 pub enum Action {
     /// Send available system information.
     GetInformation(oneshot::Sender<Information>),
+
+    /// Send what draws the windows, or drop the sender when nothing does.
+    GetGraphics(oneshot::Sender<Graphics>),
 
     /// Send the current system theme mode.
     GetTheme(oneshot::Sender<theme::Mode>),
@@ -56,6 +61,30 @@ pub struct Information {
 /// Returns available system information.
 pub fn information() -> Task<Information> {
     task::oneshot(|channel| crate::Action::System(Action::GetInformation(channel)))
+}
+
+/// What draws the application's windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Graphics {
+    /// The graphics API or renderer, for display: "DirectX 12", "Vulkan",
+    /// "Metal", "OpenGL", "WebGPU" or "vello-cpu".
+    pub backend: String,
+    /// The graphics card or driver, for display.
+    pub adapter: String,
+    /// The kind of device.
+    pub device: GraphicsDevice,
+    /// Why the hardware renderer is not used, when the software renderer took
+    /// over, either because the hardware one failed or because the software
+    /// one was asked for. Technical English, for a log.
+    pub fallback: Option<String>,
+}
+
+/// Reports what draws the windows.
+///
+/// Produces nothing when no window is open yet, or anymore. Ask again after
+/// changing the backend at runtime: the report does not update itself.
+pub fn graphics() -> Task<Graphics> {
+    task::oneshot(|channel| crate::Action::System(Action::GetGraphics(channel)))
 }
 
 /// Returns the current system theme.
@@ -254,6 +283,57 @@ mod tests {
             received.poll_next_unpin(&mut context),
             Poll::Ready(Some("boom".to_owned()))
         );
+    }
+
+    /// Runs [`graphics`] until its request, answers it with `answer`, and
+    /// returns everything the task produces afterwards.
+    fn answer_graphics(answer: Option<Graphics>) -> Vec<Graphics> {
+        use crate::futures::futures::{StreamExt, task::noop_waker};
+
+        use std::task::{Context, Poll};
+
+        let waker = noop_waker();
+        let mut context = Context::from_waker(&waker);
+        let mut stream = task::into_stream(graphics()).expect("graphics has a stream");
+
+        let Poll::Ready(Some(crate::Action::System(Action::GetGraphics(channel)))) =
+            stream.poll_next_unpin(&mut context)
+        else {
+            panic!("graphics must send its request first");
+        };
+
+        match answer {
+            Some(answer) => channel.send(answer).expect("the task listens"),
+            None => drop(channel),
+        }
+
+        let mut reports = Vec::new();
+
+        loop {
+            match stream.poll_next_unpin(&mut context) {
+                Poll::Ready(Some(crate::Action::Output(report))) => reports.push(report),
+                Poll::Ready(Some(_)) => panic!("graphics sends a single request"),
+                Poll::Ready(None) => return reports,
+                Poll::Pending => panic!("graphics must finish once it is answered"),
+            }
+        }
+    }
+
+    #[test]
+    fn graphics_produces_the_answer_to_its_request() {
+        let report = Graphics {
+            backend: "Vulkan".to_owned(),
+            adapter: "A graphics card".to_owned(),
+            device: GraphicsDevice::Discrete,
+            fallback: None,
+        };
+
+        assert_eq!(answer_graphics(Some(report.clone())), vec![report]);
+    }
+
+    #[test]
+    fn graphics_finishes_empty_when_its_request_is_dropped() {
+        assert_eq!(answer_graphics(None), vec![]);
     }
 
     #[test]

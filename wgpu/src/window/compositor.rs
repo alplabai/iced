@@ -433,6 +433,28 @@ fn clamp_surface_size(size: Size<u32>, max_dimension: u32) -> Size<u32> {
     )
 }
 
+/// Returns the name of the given graphics API, for display.
+fn api_name(backend: wgpu::Backend) -> &'static str {
+    match backend {
+        wgpu::Backend::Noop => "Noop",
+        wgpu::Backend::Vulkan => "Vulkan",
+        wgpu::Backend::Metal => "Metal",
+        wgpu::Backend::Dx12 => "DirectX 12",
+        wgpu::Backend::Gl => "OpenGL",
+        wgpu::Backend::BrowserWebGpu => "WebGPU",
+    }
+}
+
+fn graphics_device(device_type: wgpu::DeviceType) -> backend::GraphicsDevice {
+    match device_type {
+        wgpu::DeviceType::DiscreteGpu => backend::GraphicsDevice::Discrete,
+        wgpu::DeviceType::IntegratedGpu => backend::GraphicsDevice::Integrated,
+        wgpu::DeviceType::VirtualGpu => backend::GraphicsDevice::Virtual,
+        wgpu::DeviceType::Cpu => backend::GraphicsDevice::Software,
+        wgpu::DeviceType::Other => backend::GraphicsDevice::Unknown,
+    }
+}
+
 impl graphics::Compositor for Compositor {
     type Renderer = Renderer;
     type Surface = wgpu::Surface<'static>;
@@ -533,6 +555,9 @@ impl graphics::Compositor for Compositor {
         compositor::Information {
             adapter: information.name,
             backend: format!("{:?}", information.backend),
+            api: api_name(information.backend).to_owned(),
+            device: graphics_device(information.device_type),
+            fallback: None,
         }
     }
 
@@ -789,6 +814,27 @@ pub fn present_mode_from_env() -> Option<wgpu::PresentMode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api_names_are_for_display() {
+        assert_eq!(api_name(wgpu::Backend::Vulkan), "Vulkan");
+        assert_eq!(api_name(wgpu::Backend::Metal), "Metal");
+        assert_eq!(api_name(wgpu::Backend::Dx12), "DirectX 12");
+        assert_eq!(api_name(wgpu::Backend::Gl), "OpenGL");
+        assert_eq!(api_name(wgpu::Backend::BrowserWebGpu), "WebGPU");
+    }
+
+    #[test]
+    fn a_cpu_adapter_is_a_software_device() {
+        use backend::GraphicsDevice::{Discrete, Integrated, Software, Unknown, Virtual};
+        use wgpu::DeviceType;
+
+        assert_eq!(graphics_device(DeviceType::Cpu), Software);
+        assert_eq!(graphics_device(DeviceType::DiscreteGpu), Discrete);
+        assert_eq!(graphics_device(DeviceType::IntegratedGpu), Integrated);
+        assert_eq!(graphics_device(DeviceType::VirtualGpu), Virtual);
+        assert_eq!(graphics_device(DeviceType::Other), Unknown);
+    }
 
     #[test]
     fn alpha_mode_prefers_premultiplied_and_falls_back_to_auto() {
