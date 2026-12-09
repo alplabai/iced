@@ -124,6 +124,21 @@ impl fmt::Display for Api {
     }
 }
 
+/// The kind of device a graphics backend draws with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicsDevice {
+    /// A graphics card with its own memory.
+    Discrete,
+    /// A graphics processor that shares its memory with the CPU.
+    Integrated,
+    /// A graphics processor provided by a virtual machine.
+    Virtual,
+    /// The CPU: a software renderer, or a software graphics driver (e.g. llvmpipe or WARP).
+    Software,
+    /// The kind of device is not known.
+    Unknown,
+}
+
 #[derive(Debug, Clone, PartialEq, Copy, Default)]
 /// The power-usage preference for graphics adapters.
 pub enum PowerPreference {

@@ -28,7 +28,7 @@ macro_rules! delegate {
     ($renderer:expr, $name:ident, $body:expr) => {
         match $renderer {
             Self::Primary($name) => $body,
-            Self::Secondary($name) => $body,
+            Self::Secondary($name, ..) => $body,
         }
     };
 }
@@ -224,8 +224,9 @@ where
 {
     /// The primary compositing option.
     Primary(A),
-    /// The secondary (or fallback) compositing option.
-    Secondary(B),
+    /// The secondary (or fallback) compositing option, with the error of the
+    /// primary one.
+    Secondary(B, backend::Error),
 }
 
 /// A surface `A` with a fallback strategy `B`.
@@ -253,9 +254,7 @@ where
         compatible_window: impl compositor::Window + Clone,
         shell: Shell,
     ) -> Result<Self, backend::Error> {
-        let mut errors = vec![];
-
-        match A::new(
+        let primary_error = match A::new(
             settings.clone(),
             display.clone(),
             compatible_window.clone(),
@@ -264,10 +263,8 @@ where
         .await
         {
             Ok(compositor) => return Ok(Self::Primary(compositor)),
-            Err(error) => {
-                errors.push(error);
-            }
-        }
+            Err(error) => error,
+        };
 
         match B::new(
             settings,
@@ -277,19 +274,15 @@ where
         )
         .await
         {
-            Ok(compositor) => return Ok(Self::Secondary(compositor)),
-            Err(error) => {
-                errors.push(error);
-            }
+            Ok(compositor) => Ok(Self::Secondary(compositor, primary_error)),
+            Err(error) => Err(backend::Error::List(vec![primary_error, error])),
         }
-
-        Err(backend::Error::List(errors))
     }
 
     fn create_renderer(&self, settings: renderer::Settings) -> Self::Renderer {
         match self {
             Self::Primary(compositor) => Renderer::Primary(compositor.create_renderer(settings)),
-            Self::Secondary(compositor) => {
+            Self::Secondary(compositor, _) => {
                 Renderer::Secondary(compositor.create_renderer(settings))
             }
         }
@@ -298,7 +291,7 @@ where
     fn create_surface(&mut self, window: impl compositor::Window + Clone) -> Self::Surface {
         match self {
             Self::Primary(compositor) => Surface::Primary(compositor.create_surface(window)),
-            Self::Secondary(compositor) => Surface::Secondary(compositor.create_surface(window)),
+            Self::Secondary(compositor, _) => Surface::Secondary(compositor.create_surface(window)),
         }
     }
 
@@ -307,7 +300,7 @@ where
             (Self::Primary(compositor), Surface::Primary(surface)) => {
                 compositor.configure_surface(surface, width, height);
             }
-            (Self::Secondary(compositor), Surface::Secondary(surface)) => {
+            (Self::Secondary(compositor, _), Surface::Secondary(surface)) => {
                 compositor.configure_surface(surface, width, height);
             }
             _ => unreachable!(),
@@ -323,7 +316,13 @@ where
     }
 
     fn information(&self) -> compositor::Information {
-        delegate!(self, compositor, compositor.information())
+        match self {
+            Self::Primary(compositor) => compositor.information(),
+            Self::Secondary(compositor, primary_error) => compositor::Information {
+                fallback: Some(primary_error.to_string()),
+                ..compositor.information()
+            },
+        }
     }
 
     fn present(
@@ -345,7 +344,7 @@ where
                 )
             }
             (
-                Self::Secondary(compositor),
+                Self::Secondary(compositor, _),
                 Renderer::Secondary(renderer),
                 Surface::Secondary(surface),
             ) => compositor.present(
@@ -369,7 +368,7 @@ where
             (Self::Primary(compositor), Renderer::Primary(renderer)) => {
                 compositor.screenshot(renderer, viewport, background_color)
             }
-            (Self::Secondary(compositor), Renderer::Secondary(renderer)) => {
+            (Self::Secondary(compositor, _), Renderer::Secondary(renderer)) => {
                 compositor.screenshot(renderer, viewport, background_color)
             }
             _ => unreachable!(),
@@ -635,4 +634,146 @@ where
     B: compositor::Default,
 {
     type Compositor = Compositor<A::Compositor, B::Compositor>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::window::raw_window_handle::{
+        DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
+    };
+    use crate::graphics::Compositor as _;
+
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    /// A window and display that no compositor can draw to.
+    #[derive(Debug, Clone)]
+    struct NoWindow;
+
+    impl HasWindowHandle for NoWindow {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            Err(HandleError::Unavailable)
+        }
+    }
+
+    impl HasDisplayHandle for NoWindow {
+        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+            Err(HandleError::Unavailable)
+        }
+    }
+
+    fn failure(name: &str) -> backend::Error {
+        backend::Error::GraphicsAdapterNotFound {
+            backend: "fake",
+            reason: backend::Reason::RequestFailed(name.to_owned()),
+        }
+    }
+
+    /// Named "primary" or "secondary"; it only starts when `WORKS`.
+    #[derive(Debug)]
+    struct Fake<const PRIMARY: bool, const WORKS: bool>;
+
+    impl<const PRIMARY: bool, const WORKS: bool> Fake<PRIMARY, WORKS> {
+        const NAME: &'static str = if PRIMARY { "primary" } else { "secondary" };
+    }
+
+    impl<const PRIMARY: bool, const WORKS: bool> graphics::Compositor for Fake<PRIMARY, WORKS> {
+        type Renderer = ();
+        type Surface = ();
+
+        async fn new(
+            _settings: backend::Settings,
+            _display: impl compositor::Display + Clone,
+            _compatible_window: impl compositor::Window + Clone,
+            _shell: Shell,
+        ) -> Result<Self, backend::Error> {
+            if WORKS {
+                Ok(Self)
+            } else {
+                Err(failure(Self::NAME))
+            }
+        }
+
+        fn create_renderer(&self, _settings: renderer::Settings) {}
+
+        fn create_surface(&mut self, _window: impl compositor::Window + Clone) {}
+
+        fn configure_surface(&mut self, _surface: &mut (), _width: u32, _height: u32) {}
+
+        fn information(&self) -> compositor::Information {
+            compositor::Information {
+                adapter: Self::NAME.to_owned(),
+                backend: Self::NAME.to_owned(),
+                renderer: Self::NAME.to_owned(),
+                api: None,
+                device: backend::GraphicsDevice::Unknown,
+                fallback: None,
+            }
+        }
+
+        fn present(
+            &mut self,
+            _renderer: &mut (),
+            _surface: &mut (),
+            _viewport: &graphics::Viewport,
+            _background_color: Color,
+            _on_pre_present: impl FnOnce(),
+        ) -> Result<(), compositor::SurfaceError> {
+            Ok(())
+        }
+
+        fn screenshot(
+            &mut self,
+            _renderer: &mut (),
+            _viewport: &graphics::Viewport,
+            _background_color: Color,
+        ) -> Vec<u8> {
+            vec![]
+        }
+    }
+
+    fn start<const A: bool, const B: bool>()
+    -> Result<Compositor<Fake<true, A>, Fake<false, B>>, backend::Error> {
+        let compositor = pin!(Compositor::<Fake<true, A>, Fake<false, B>>::new(
+            backend::Settings::default(),
+            NoWindow,
+            NoWindow,
+            Shell::headless(),
+        ));
+
+        match compositor.poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(result) => result,
+            Poll::Pending => unreachable!("fake compositors start at once"),
+        }
+    }
+
+    #[test]
+    fn the_primary_compositor_reports_no_fallback() {
+        let information = start::<true, true>().expect("primary works").information();
+
+        assert_eq!(information.adapter, "primary");
+        assert_eq!(information.fallback, None);
+    }
+
+    #[test]
+    fn the_secondary_compositor_reports_the_primary_error() {
+        let information = start::<false, true>()
+            .expect("secondary works")
+            .information();
+
+        assert_eq!(information.adapter, "secondary");
+        assert_eq!(information.fallback, Some(failure("primary").to_string()));
+    }
+
+    #[test]
+    fn both_errors_are_listed_when_nothing_works() {
+        assert_eq!(
+            start::<false, false>().err(),
+            Some(backend::Error::List(vec![
+                failure("primary"),
+                failure("secondary")
+            ]))
+        );
+    }
 }

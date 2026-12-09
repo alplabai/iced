@@ -759,6 +759,17 @@ pub struct Compositor {
     settings: backend::Settings,
 }
 
+fn information() -> compositor::Information {
+    compositor::Information {
+        adapter: String::from("CPU"),
+        backend: String::from("vello-cpu"),
+        renderer: String::from("vello-cpu"),
+        api: None,
+        device: backend::GraphicsDevice::Software,
+        fallback: None,
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Frame {
     background: Color,
@@ -851,10 +862,7 @@ impl graphics::Compositor for Compositor {
     }
 
     fn information(&self) -> compositor::Information {
-        compositor::Information {
-            adapter: String::from("CPU"),
-            backend: String::from("vello-cpu"),
-        }
+        information()
     }
 
     fn present(
@@ -1510,6 +1518,17 @@ mod fork {
     use iced_graphics::core::Renderer as _;
     use iced_graphics::core::renderer::Headless as _;
     use iced_graphics::core::renderer::Quad;
+
+    /// Fork #158: `system::graphics` reports the software renderer as such.
+    #[test]
+    fn the_compositor_reports_a_software_device() {
+        let information = information();
+
+        assert_eq!(information.renderer, "vello-cpu");
+        assert_eq!(information.api, None);
+        assert_eq!(information.device, backend::GraphicsDevice::Software);
+        assert_eq!(information.fallback, None);
+    }
 
     fn red_quad(renderer: &mut Renderer) {
         renderer.fill_quad(

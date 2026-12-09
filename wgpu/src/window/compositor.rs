@@ -433,6 +433,33 @@ fn clamp_surface_size(size: Size<u32>, max_dimension: u32) -> Size<u32> {
     )
 }
 
+/// Returns the graphics API of the given backend, unless it draws nothing.
+fn graphics_api(backend: wgpu::Backend) -> Option<backend::Api> {
+    match backend {
+        wgpu::Backend::Noop => None,
+        wgpu::Backend::Vulkan => Some(backend::Api::Vulkan),
+        wgpu::Backend::Metal => Some(backend::Api::Metal),
+        wgpu::Backend::Dx12 => Some(backend::Api::DirectX12),
+        wgpu::Backend::Gl => Some(backend::Api::OpenGL),
+        wgpu::Backend::BrowserWebGpu => Some(backend::Api::WebGPU),
+    }
+}
+
+/// Returns the name of the given backend, for display.
+fn renderer_name(backend: wgpu::Backend) -> String {
+    graphics_api(backend).map_or_else(|| format!("{backend:?}"), |api| api.to_string())
+}
+
+fn graphics_device(device_type: wgpu::DeviceType) -> backend::GraphicsDevice {
+    match device_type {
+        wgpu::DeviceType::DiscreteGpu => backend::GraphicsDevice::Discrete,
+        wgpu::DeviceType::IntegratedGpu => backend::GraphicsDevice::Integrated,
+        wgpu::DeviceType::VirtualGpu => backend::GraphicsDevice::Virtual,
+        wgpu::DeviceType::Cpu => backend::GraphicsDevice::Software,
+        wgpu::DeviceType::Other => backend::GraphicsDevice::Unknown,
+    }
+}
+
 impl graphics::Compositor for Compositor {
     type Renderer = Renderer;
     type Surface = wgpu::Surface<'static>;
@@ -533,6 +560,10 @@ impl graphics::Compositor for Compositor {
         compositor::Information {
             adapter: information.name,
             backend: format!("{:?}", information.backend),
+            renderer: renderer_name(information.backend),
+            api: graphics_api(information.backend),
+            device: graphics_device(information.device_type),
+            fallback: None,
         }
     }
 
@@ -789,6 +820,35 @@ pub fn present_mode_from_env() -> Option<wgpu::PresentMode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_backend_reports_its_api_and_name() {
+        use backend::Api;
+
+        for (backend, api, name) in [
+            (wgpu::Backend::Vulkan, Some(Api::Vulkan), "Vulkan"),
+            (wgpu::Backend::Metal, Some(Api::Metal), "Metal"),
+            (wgpu::Backend::Dx12, Some(Api::DirectX12), "DirectX 12"),
+            (wgpu::Backend::Gl, Some(Api::OpenGL), "OpenGL"),
+            (wgpu::Backend::BrowserWebGpu, Some(Api::WebGPU), "WebGPU"),
+            (wgpu::Backend::Noop, None, "Noop"),
+        ] {
+            assert_eq!(graphics_api(backend), api);
+            assert_eq!(renderer_name(backend), name);
+        }
+    }
+
+    #[test]
+    fn a_cpu_adapter_is_a_software_device() {
+        use backend::GraphicsDevice::{Discrete, Integrated, Software, Unknown, Virtual};
+        use wgpu::DeviceType;
+
+        assert_eq!(graphics_device(DeviceType::Cpu), Software);
+        assert_eq!(graphics_device(DeviceType::DiscreteGpu), Discrete);
+        assert_eq!(graphics_device(DeviceType::IntegratedGpu), Integrated);
+        assert_eq!(graphics_device(DeviceType::VirtualGpu), Virtual);
+        assert_eq!(graphics_device(DeviceType::Other), Unknown);
+    }
 
     #[test]
     fn alpha_mode_prefers_premultiplied_and_falls_back_to_auto() {
