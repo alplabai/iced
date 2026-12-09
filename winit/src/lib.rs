@@ -2189,6 +2189,9 @@ fn run_action<'a, P, C>(
                     }
                 }
             }
+            system::Action::GetGraphics(channel) => {
+                report_graphics(compositor.as_ref(), channel);
+            }
             system::Action::GetTheme(channel) => {
                 let _ = channel.send(*system_theme);
             }
@@ -2435,6 +2438,27 @@ pub fn user_force_quit(
     }
 }
 
+/// Answers `system::graphics`. Without a compositor (no window is open), the
+/// dropped channel ends the task with no report.
+fn report_graphics<C: Compositor>(
+    compositor: Option<&C>,
+    channel: oneshot::Sender<system::Graphics>,
+) {
+    let Some(compositor) = compositor else {
+        return;
+    };
+
+    let information = compositor.information();
+
+    let _ = channel.send(system::Graphics {
+        backend: information.renderer,
+        api: information.api,
+        adapter: information.adapter,
+        device: information.device,
+        fallback: information.fallback,
+    });
+}
+
 #[cfg(feature = "sysinfo")]
 fn system_information(graphics: compositor::Information) -> system::Information {
     use sysinfo::{Process, System};
@@ -2501,5 +2525,38 @@ fn run_clipboard<Message: Send>(
                 event: core::Event::Clipboard(core::clipboard::Event::Written(result)),
             });
         });
+    }
+}
+
+// The null compositor `()` only exists with debug assertions.
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_compositor_is_reported() {
+        let (sender, mut receiver) = oneshot::channel();
+
+        report_graphics(Some(&()), sender);
+
+        assert_eq!(
+            receiver.try_recv(),
+            Ok(Some(system::Graphics {
+                backend: "Null".to_owned(),
+                api: None,
+                adapter: "Null Renderer".to_owned(),
+                device: system::GraphicsDevice::Unknown,
+                fallback: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn nothing_is_reported_without_a_compositor() {
+        let (sender, mut receiver) = oneshot::channel();
+
+        report_graphics::<()>(None, sender);
+
+        assert_eq!(receiver.try_recv(), Err(oneshot::Canceled));
     }
 }
