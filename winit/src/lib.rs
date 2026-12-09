@@ -2451,7 +2451,8 @@ fn report_graphics<C: Compositor>(
     let information = compositor.information();
 
     let _ = channel.send(system::Graphics {
-        backend: information.api,
+        backend: information.renderer,
+        api: information.api,
         adapter: information.adapter,
         device: information.device,
         fallback: information.fallback,
@@ -2542,6 +2543,7 @@ mod tests {
             receiver.try_recv(),
             Ok(Some(system::Graphics {
                 backend: "Null".to_owned(),
+                api: None,
                 adapter: "Null Renderer".to_owned(),
                 device: system::GraphicsDevice::Unknown,
                 fallback: None,

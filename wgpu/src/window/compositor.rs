@@ -433,16 +433,21 @@ fn clamp_surface_size(size: Size<u32>, max_dimension: u32) -> Size<u32> {
     )
 }
 
-/// Returns the name of the given graphics API, for display.
-fn api_name(backend: wgpu::Backend) -> &'static str {
+/// Returns the graphics API of the given backend, unless it draws nothing.
+fn graphics_api(backend: wgpu::Backend) -> Option<backend::Api> {
     match backend {
-        wgpu::Backend::Noop => "Noop",
-        wgpu::Backend::Vulkan => "Vulkan",
-        wgpu::Backend::Metal => "Metal",
-        wgpu::Backend::Dx12 => "DirectX 12",
-        wgpu::Backend::Gl => "OpenGL",
-        wgpu::Backend::BrowserWebGpu => "WebGPU",
+        wgpu::Backend::Noop => None,
+        wgpu::Backend::Vulkan => Some(backend::Api::Vulkan),
+        wgpu::Backend::Metal => Some(backend::Api::Metal),
+        wgpu::Backend::Dx12 => Some(backend::Api::DirectX12),
+        wgpu::Backend::Gl => Some(backend::Api::OpenGL),
+        wgpu::Backend::BrowserWebGpu => Some(backend::Api::WebGPU),
     }
+}
+
+/// Returns the name of the given backend, for display.
+fn renderer_name(backend: wgpu::Backend) -> String {
+    graphics_api(backend).map_or_else(|| format!("{backend:?}"), |api| api.to_string())
 }
 
 fn graphics_device(device_type: wgpu::DeviceType) -> backend::GraphicsDevice {
@@ -555,7 +560,8 @@ impl graphics::Compositor for Compositor {
         compositor::Information {
             adapter: information.name,
             backend: format!("{:?}", information.backend),
-            api: api_name(information.backend).to_owned(),
+            renderer: renderer_name(information.backend),
+            api: graphics_api(information.backend),
             device: graphics_device(information.device_type),
             fallback: None,
         }
@@ -816,12 +822,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn api_names_are_for_display() {
-        assert_eq!(api_name(wgpu::Backend::Vulkan), "Vulkan");
-        assert_eq!(api_name(wgpu::Backend::Metal), "Metal");
-        assert_eq!(api_name(wgpu::Backend::Dx12), "DirectX 12");
-        assert_eq!(api_name(wgpu::Backend::Gl), "OpenGL");
-        assert_eq!(api_name(wgpu::Backend::BrowserWebGpu), "WebGPU");
+    fn each_backend_reports_its_api_and_name() {
+        use backend::Api;
+
+        for (backend, api, name) in [
+            (wgpu::Backend::Vulkan, Some(Api::Vulkan), "Vulkan"),
+            (wgpu::Backend::Metal, Some(Api::Metal), "Metal"),
+            (wgpu::Backend::Dx12, Some(Api::DirectX12), "DirectX 12"),
+            (wgpu::Backend::Gl, Some(Api::OpenGL), "OpenGL"),
+            (wgpu::Backend::BrowserWebGpu, Some(Api::WebGPU), "WebGPU"),
+            (wgpu::Backend::Noop, None, "Noop"),
+        ] {
+            assert_eq!(graphics_api(backend), api);
+            assert_eq!(renderer_name(backend), name);
+        }
     }
 
     #[test]

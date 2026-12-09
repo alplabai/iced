@@ -763,7 +763,8 @@ fn information() -> compositor::Information {
     compositor::Information {
         adapter: String::from("CPU"),
         backend: String::from("vello-cpu"),
-        api: String::from("vello-cpu"),
+        renderer: String::from("vello-cpu"),
+        api: None,
         device: backend::GraphicsDevice::Software,
         fallback: None,
     }
@@ -1523,7 +1524,8 @@ mod fork {
     fn the_compositor_reports_a_software_device() {
         let information = information();
 
-        assert_eq!(information.api, "vello-cpu");
+        assert_eq!(information.renderer, "vello-cpu");
+        assert_eq!(information.api, None);
         assert_eq!(information.device, backend::GraphicsDevice::Software);
         assert_eq!(information.fallback, None);
     }

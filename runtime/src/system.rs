@@ -1,5 +1,5 @@
 //! Access the native system.
-pub use crate::core::backend::GraphicsDevice;
+pub use crate::core::backend::{Api, GraphicsDevice};
 
 use crate::core::theme;
 use crate::futures::futures::channel::oneshot;
@@ -69,6 +69,9 @@ pub struct Graphics {
     /// The graphics API or renderer, for display: "DirectX 12", "Vulkan",
     /// "Metal", "OpenGL", "WebGPU" or "vello-cpu".
     pub backend: String,
+    /// The graphics API, never [`Api::Best`]; `None` for the software
+    /// renderer.
+    pub api: Option<Api>,
     /// The graphics card or driver, for display.
     pub adapter: String,
     /// The kind of device.
@@ -323,6 +326,7 @@ mod tests {
     fn graphics_produces_the_answer_to_its_request() {
         let report = Graphics {
             backend: "Vulkan".to_owned(),
+            api: Some(Api::Vulkan),
             adapter: "A graphics card".to_owned(),
             device: GraphicsDevice::Discrete,
             fallback: None,

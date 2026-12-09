@@ -705,7 +705,8 @@ mod tests {
             compositor::Information {
                 adapter: Self::NAME.to_owned(),
                 backend: Self::NAME.to_owned(),
-                api: Self::NAME.to_owned(),
+                renderer: Self::NAME.to_owned(),
+                api: None,
                 device: backend::GraphicsDevice::Unknown,
                 fallback: None,
             }
