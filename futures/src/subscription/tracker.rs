@@ -1,4 +1,4 @@
-use crate::subscription::{Event, Hasher, Recipe};
+use crate::subscription::{Event, Hasher, Recipe, queue};
 use crate::{BoxFuture, MaybeSend};
 
 use futures::channel::mpsc;
@@ -22,7 +22,7 @@ pub struct Tracker {
 #[derive(Debug)]
 pub struct Execution {
     _cancel: futures::channel::oneshot::Sender<()>,
-    listener: Option<futures::channel::mpsc::Sender<Event>>,
+    listener: Option<queue::Sender>,
 }
 
 impl Tracker {
@@ -82,8 +82,7 @@ impl Tracker {
 
             let (cancel, mut canceled) = futures::channel::oneshot::channel();
 
-            // TODO: Use bus if/when it supports async
-            let (event_sender, event_receiver) = futures::channel::mpsc::channel(100);
+            let (event_sender, event_receiver) = queue::queue();
 
             let mut receiver = receiver.clone();
             let mut stream = recipe.stream(event_receiver.boxed());
@@ -136,10 +135,6 @@ impl Tracker {
         self.subscriptions
             .values_mut()
             .filter_map(|connection| connection.listener.as_mut())
-            .for_each(|listener| {
-                if let Err(error) = listener.try_send(event.clone()) {
-                    log::warn!("Error sending event to subscription: {error:?}");
-                }
-            });
+            .for_each(|listener| listener.send(event.clone()));
     }
 }

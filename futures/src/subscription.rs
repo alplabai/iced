@@ -1,4 +1,5 @@
 //! Listen to external events in your application.
+mod queue;
 mod tracker;
 
 pub use tracker::Tracker;
