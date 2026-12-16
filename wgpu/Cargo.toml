@@ -29,6 +29,8 @@ svg-raster-images = ["svg", "resvg/raster-images"]
 web-colors = ["iced_graphics/web-colors"]
 webgl = ["wgpu/webgl"]
 strict-assertions = []
+# Counts the bytes each buffer is written, for measuring uploads per frame.
+upload-stats = []
 
 [dependencies]
 iced_debug.workspace = true

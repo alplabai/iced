@@ -439,6 +439,7 @@ where
                     matches!(event, Event::Window(window::Event::RedrawRequested { .. }))
                 }))
         {
+            let has_moved = position != *end;
             *end = position;
 
             let mut select = operation::text::select(
@@ -452,7 +453,13 @@ where
             );
 
             self.operate(renderer, &mut select);
-            redraw_request = window::RedrawRequest::NextFrame;
+
+            // A redraw selects again in case the text has scrolled, and shows
+            // it in the same frame. Asking for another one here would redraw
+            // without end while the button is held.
+            if has_moved {
+                redraw_request = window::RedrawRequest::NextFrame;
+            }
         }
 
         let mouse_interaction = if overlay_interaction == mouse::Interaction::None {

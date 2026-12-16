@@ -68,8 +68,25 @@ impl Storage {
             hash_map::Entry::Occupied(entry) => {
                 let upload = entry.into_mut();
 
-                if upload.version != cache.version() || upload.transformation != new_transformation
-                {
+                // The same meshes as uploaded: the same version of the very
+                // batch, not a clone of the cache holding other meshes.
+                let same_meshes =
+                    upload.version == cache.version() && Arc::ptr_eq(&upload.batch, cache.batch());
+
+                if same_meshes && upload.transformation != new_transformation {
+                    // Only the transformation changed: the indices and the
+                    // vertices are the same, only each mesh's uniforms move.
+                    if !cache.is_empty() {
+                        upload.layer.prepare_uniforms(
+                            encoder,
+                            belt,
+                            cache.batch(),
+                            new_transformation,
+                        );
+                    }
+
+                    upload.transformation = new_transformation;
+                } else if !same_meshes || upload.transformation != new_transformation {
                     if !cache.is_empty() {
                         upload.layer.prepare(
                             device,
@@ -103,7 +120,7 @@ impl Storage {
                 let _ = entry.insert(Upload {
                     layer,
                     transformation: new_transformation,
-                    version: 0,
+                    version: cache.version(),
                     batch: cache.batch().clone(),
                 });
 
@@ -337,6 +354,36 @@ pub struct Layer {
     gradient: gradient::Layer,
 }
 
+/// The uniforms of `mesh` drawn under `transformation`: its own
+/// transformation after the frame's, moved to the pixel grid its clip bounds
+/// snap to. One place, so a full prepare and a uniforms-only one agree.
+fn mesh_uniforms(mesh: &Mesh, transformation: Transformation) -> Uniforms {
+    let clip_bounds = mesh.clip_bounds() * transformation;
+    // Infinite clip bounds have no pixel grid to snap to (upstream #3291).
+    let is_finite = [
+        clip_bounds.x,
+        clip_bounds.y,
+        clip_bounds.width,
+        clip_bounds.height,
+    ]
+    .iter()
+    .all(|value| value.is_finite());
+
+    let snap_distance = is_finite
+        .then(|| nudge::snap(clip_bounds))
+        .flatten()
+        .map(|snapped_bounds| {
+            Point::new(snapped_bounds.x as f32, snapped_bounds.y as f32) - clip_bounds.position()
+        })
+        .unwrap_or(Vector::ZERO);
+
+    Uniforms::new(
+        transformation
+            * mesh.transformation()
+            * Transformation::translate(snap_distance.x, snap_distance.y),
+    )
+}
+
 impl Layer {
     fn new(device: &wgpu::Device, solid: &solid::Pipeline, gradient: &gradient::Pipeline) -> Self {
         Self {
@@ -395,31 +442,7 @@ impl Layer {
         let mut index_offset = 0;
 
         for mesh in meshes {
-            let clip_bounds = mesh.clip_bounds() * transformation;
-            // Infinite clip bounds have no pixel grid to snap to (upstream #3291).
-            let is_finite = [
-                clip_bounds.x,
-                clip_bounds.y,
-                clip_bounds.width,
-                clip_bounds.height,
-            ]
-            .iter()
-            .all(|value| value.is_finite());
-
-            let snap_distance = is_finite
-                .then(|| nudge::snap(clip_bounds))
-                .flatten()
-                .map(|snapped_bounds| {
-                    Point::new(snapped_bounds.x as f32, snapped_bounds.y as f32)
-                        - clip_bounds.position()
-                })
-                .unwrap_or(Vector::ZERO);
-
-            let uniforms = Uniforms::new(
-                transformation
-                    * mesh.transformation()
-                    * Transformation::translate(snap_distance.x, snap_distance.y),
-            );
+            let uniforms = mesh_uniforms(mesh, transformation);
 
             let indices = mesh.indices();
 
@@ -449,6 +472,41 @@ impl Layer {
                         &buffers.vertices,
                     );
 
+                    gradient_uniform_offset += self.gradient.uniforms.write(
+                        encoder,
+                        belt,
+                        gradient_uniform_offset,
+                        &[uniforms],
+                    );
+                }
+            }
+        }
+    }
+
+    /// Rewrites only the uniforms of `meshes`, the same meshes the layer was
+    /// last prepared with, for a new `transformation`. Their indices and
+    /// vertices do not depend on it, so they stay as they were uploaded.
+    fn prepare_uniforms(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        belt: &mut wgpu::util::StagingBelt,
+        meshes: &[Mesh],
+        transformation: Transformation,
+    ) {
+        let mut solid_uniform_offset = 0;
+        let mut gradient_uniform_offset = 0;
+
+        for mesh in meshes {
+            let uniforms = mesh_uniforms(mesh, transformation);
+
+            match mesh {
+                Mesh::Solid { .. } => {
+                    solid_uniform_offset +=
+                        self.solid
+                            .uniforms
+                            .write(encoder, belt, solid_uniform_offset, &[uniforms]);
+                }
+                Mesh::Gradient { .. } => {
                     gradient_uniform_offset += self.gradient.uniforms.write(
                         encoder,
                         belt,
@@ -910,17 +968,7 @@ mod tests {
     /// and snap distance, so it was not drawn at all.
     #[test]
     fn a_mesh_with_infinite_clip_bounds_is_drawn() {
-        let Some(mut renderer) =
-            futures::executor::block_on(<crate::Renderer as crate::renderer::Headless>::new(
-                renderer::Settings::default(),
-                None,
-            ))
-        else {
-            assert!(
-                std::env::var_os("ICED_REQUIRE_GPU_TESTS").is_none(),
-                "no GPU adapter available, but ICED_REQUIRE_GPU_TESTS is set"
-            );
-            eprintln!("SKIPPED: no GPU adapter available");
+        let Some(mut renderer) = headless() else {
             return;
         };
 
@@ -959,5 +1007,214 @@ mod tests {
         let i = (50 * 100 + 50) * 4;
 
         assert_eq!(&pixels[i..i + 4], &[0, 255, 0, 255]);
+    }
+
+    /// Solid meshes with finite and with infinite clip bounds and a gradient
+    /// mesh, so the snap and the running uniform offsets of both kinds count.
+    fn meshes() -> std::sync::Arc<[Mesh]> {
+        use crate::core::Point;
+        use crate::graphics::gradient::Linear;
+        use crate::graphics::mesh::GradientVertex2D;
+
+        let solid = |x: f32, rgb: [f32; 3], clip_bounds| {
+            let color = color::pack(Color::from_rgb(rgb[0], rgb[1], rgb[2]));
+            let vertex = |dx: f32, dy: f32| SolidVertex2D {
+                position: [x + dx, 10.0 + dy],
+                color,
+            };
+            Mesh::Solid {
+                buffers: Indexed {
+                    vertices: vec![
+                        vertex(0.0, 0.0),
+                        vertex(20.5, 0.0),
+                        vertex(20.5, 30.25),
+                        vertex(0.0, 30.25),
+                    ],
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                },
+                transformation: Transformation::translate(0.5, 0.25),
+                clip_bounds,
+            }
+        };
+        let gradient = Linear::new(Point::new(70.0, 10.0), Point::new(95.0, 40.0))
+            .add_stop(0.0, Color::from_rgb(1.0, 0.0, 1.0))
+            .add_stop(1.0, Color::from_rgb(0.0, 1.0, 1.0))
+            .pack();
+        let corner = |x, y| GradientVertex2D {
+            position: [x, y],
+            gradient,
+        };
+        let shaded = Mesh::Gradient {
+            buffers: Indexed {
+                vertices: vec![
+                    corner(70.0, 10.0),
+                    corner(95.0, 10.0),
+                    corner(95.0, 40.0),
+                    corner(70.0, 40.0),
+                ],
+                indices: vec![0, 1, 2, 0, 2, 3],
+            },
+            transformation: Transformation::IDENTITY,
+            clip_bounds: Rectangle::new(Point::new(68.3, 8.7), Size::new(30.0, 34.0)),
+        };
+        vec![
+            solid(
+                5.0,
+                [1.0, 0.0, 0.0],
+                Rectangle::new(Point::new(3.6, 8.2), Size::new(26.0, 36.0)),
+            ),
+            shaded,
+            solid(38.0, [0.0, 0.0, 1.0], Rectangle::INFINITE),
+        ]
+        .into()
+    }
+
+    fn headless() -> Option<crate::Renderer> {
+        let renderer =
+            futures::executor::block_on(<crate::Renderer as crate::renderer::Headless>::new(
+                renderer::Settings::default(),
+                None,
+            ));
+        if renderer.is_none() {
+            assert!(
+                std::env::var_os("ICED_REQUIRE_GPU_TESTS").is_none(),
+                "no GPU adapter available, but ICED_REQUIRE_GPU_TESTS is set"
+            );
+            eprintln!("SKIPPED: no GPU adapter available");
+        }
+        renderer
+    }
+
+    /// One frame of `cache` under `transformation`: its picture.
+    fn frame(
+        renderer: &mut crate::Renderer,
+        cache: &crate::graphics::mesh::Cache,
+        transformation: Transformation,
+    ) -> Vec<u8> {
+        renderer.reset(Rectangle::with_size(Size::new(120.0, 80.0)));
+        renderer.with_transformation(transformation, |renderer| {
+            renderer.draw_mesh_cache(cache.clone());
+        });
+        renderer.screenshot(
+            &crate::graphics::Viewport::with_physical_size(
+                Size::new(120, 80),
+                renderer::Scale {
+                    window: 1.0,
+                    application: 1.0,
+                },
+            ),
+            Color::BLACK,
+        )
+    }
+
+    /// A cached mesh whose transformation alone changes gets its uniforms
+    /// rewritten and nothing else: the picture is the one a full upload
+    /// under the new transformation draws, and no index or vertex is sent.
+    #[test]
+    fn a_moved_cache_rewrites_only_its_uniforms() {
+        let (Some(mut moved), Some(mut fresh)) = (headless(), headless()) else {
+            return;
+        };
+        let cache = crate::graphics::mesh::Cache::new(meshes());
+        let a = Transformation::translate(3.25, -2.5);
+        let b = Transformation::translate(-7.75, 11.5) * Transformation::scale(1.25);
+
+        let _ = frame(&mut moved, &cache, a);
+        let _ = crate::buffer::upload_stats::take();
+        let picture = frame(&mut moved, &cache, b);
+        let written = crate::buffer::upload_stats::take();
+
+        let full = frame(&mut fresh, &crate::graphics::mesh::Cache::new(meshes()), b);
+        assert!(
+            picture == full,
+            "a uniforms-only frame draws what a full upload draws"
+        );
+        assert_ne!(
+            picture,
+            frame(&mut fresh, &cache, a),
+            "the transformation shows"
+        );
+
+        let uniform = std::mem::size_of::<super::Uniforms>() as u64;
+        let of = |label| written.get(label).copied().unwrap_or(0);
+        assert_eq!(of("iced_wgpu.triangle.index_buffer"), 0, "{written:?}");
+        assert_eq!(
+            of("iced_wgpu.triangle.solid.vertex_buffer"),
+            0,
+            "{written:?}"
+        );
+        assert_eq!(
+            of("iced_wgpu.triangle.gradient.vertex_buffer"),
+            0,
+            "{written:?}"
+        );
+        assert_eq!(
+            of("iced_wgpu.triangle.solid.uniforms"),
+            2 * uniform,
+            "{written:?}"
+        );
+        assert_eq!(
+            of("iced_wgpu.triangle.gradient.uniforms"),
+            uniform,
+            "{written:?}"
+        );
+    }
+
+    /// A cache whose content changed is uploaded whole, as before.
+    #[test]
+    fn a_changed_cache_is_uploaded_whole() {
+        let Some(mut renderer) = headless() else {
+            return;
+        };
+        let mut cache = crate::graphics::mesh::Cache::new(meshes());
+        let _ = frame(&mut renderer, &cache, Transformation::IDENTITY);
+        cache.update(meshes());
+        let _ = crate::buffer::upload_stats::take();
+        // A new version under a new transformation: everything again.
+        let _ = frame(&mut renderer, &cache, Transformation::translate(4.0, 2.5));
+        let written = crate::buffer::upload_stats::take();
+
+        let of = |label| written.get(label).copied().unwrap_or(0);
+        assert_eq!(of("iced_wgpu.triangle.index_buffer"), 18 * 4, "{written:?}");
+        assert_eq!(
+            of("iced_wgpu.triangle.solid.vertex_buffer"),
+            8 * std::mem::size_of::<SolidVertex2D>() as u64,
+            "{written:?}"
+        );
+        assert!(
+            of("iced_wgpu.triangle.gradient.vertex_buffer") > 0,
+            "{written:?}"
+        );
+    }
+
+    /// Two caches with one id and version but other meshes, such as clones
+    /// of one cache updated apart: the second is drawn with its own meshes,
+    /// not the first one's under its transformation.
+    #[test]
+    fn a_cache_with_other_meshes_under_the_same_id_is_uploaded_whole() {
+        let (Some(mut moved), Some(mut fresh)) = (headless(), headless()) else {
+            return;
+        };
+        let first = crate::graphics::mesh::Cache::new(meshes());
+        let mut other = first.clone();
+        other.update(std::sync::Arc::from(&meshes()[..2]));
+        let mut first = first;
+        first.update(meshes());
+        assert_eq!((first.id(), first.version()), (other.id(), other.version()));
+
+        let b = Transformation::translate(-7.75, 11.5);
+        let _ = frame(&mut moved, &first, Transformation::IDENTITY);
+        let _ = crate::buffer::upload_stats::take();
+        let picture = frame(&mut moved, &other, b);
+        let written = crate::buffer::upload_stats::take();
+
+        let expected = frame(
+            &mut fresh,
+            &crate::graphics::mesh::Cache::new(other.batch().clone()),
+            b,
+        );
+        assert!(picture == expected, "the other meshes are drawn");
+        let of = |label| written.get(label).copied().unwrap_or(0);
+        assert!(of("iced_wgpu.triangle.index_buffer") > 0, "{written:?}");
     }
 }

@@ -432,6 +432,25 @@ pub fn window_attributes(
     attributes
 }
 
+/// What a benchmark of the input is told about `event`.
+pub(crate) fn timed_input(event: &winit::event::WindowEvent) -> Option<iced_debug::timing::Input> {
+    use iced_debug::timing::Input;
+    use winit::event::{ElementState, WindowEvent};
+
+    match event {
+        WindowEvent::CursorMoved { position, .. } => Some(Input::Moved(Point::new(
+            position.x as f32,
+            position.y as f32,
+        ))),
+        WindowEvent::MouseInput { state, .. } => Some(match state {
+            ElementState::Pressed => Input::Pressed,
+            ElementState::Released => Input::Released,
+        }),
+        WindowEvent::MouseWheel { .. } => Some(Input::Scrolled),
+        _ => None,
+    }
+}
+
 /// Converts a winit window event into an iced event.
 pub fn window_event(
     event: winit::event::WindowEvent,

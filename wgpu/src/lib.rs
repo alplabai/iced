@@ -30,6 +30,8 @@ pub mod window;
 pub mod geometry;
 
 mod buffer;
+#[cfg(feature = "upload-stats")]
+pub use buffer::upload_stats;
 mod color;
 mod engine;
 mod nudge;

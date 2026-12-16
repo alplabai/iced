@@ -1,13 +1,18 @@
 //! Integration tests for the [`UserInterface`].
+use std::cell::Cell;
+use std::rc::Rc;
+
 use iced_runtime::core;
 use iced_runtime::core::layout;
 use iced_runtime::core::overlay;
 use iced_runtime::core::renderer;
 use iced_runtime::core::shell;
+use iced_runtime::core::time::Instant;
 use iced_runtime::core::widget;
+use iced_runtime::core::widget::operation;
 use iced_runtime::core::window;
-use iced_runtime::core::{Event, Length, Rectangle, Shell, Size, Widget};
-use iced_runtime::user_interface::{Cache, UserInterface};
+use iced_runtime::core::{Event, Length, Point, Rectangle, Shell, Size, Widget};
+use iced_runtime::user_interface::{Cache, State, UserInterface};
 
 type Renderer = ();
 
@@ -396,4 +401,117 @@ fn multiple_overlays_are_handled_by_index_order_and_nested_overlays_capture_even
             OverlayMessage::Top,
         ]
     );
+}
+
+/// Some text that counts how often it is told what is selected, and keeps the
+/// end of it.
+struct Words(Rc<Cell<(usize, Point)>>);
+
+impl operation::Text for Words {
+    fn text(&self) -> core::text::Fragment<'_> {
+        "words".into()
+    }
+
+    fn select(&mut self, _start: Point, end: Point, _target: core::text::Target) {
+        self.0.set((self.0.get().0 + 1, end));
+    }
+
+    fn select_all(&mut self) {}
+
+    fn deselect(&mut self) {}
+
+    fn copy(&mut self) -> Option<String> {
+        None
+    }
+}
+
+impl Widget<(), core::Theme, Renderer> for Words {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, tree: &mut widget::Tree, _renderer: &Renderer, limits: &layout::Limits) {
+        tree.size = limits.max;
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut widget::Tree,
+        layout: layout::Layout,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), self);
+    }
+
+    fn draw(
+        &self,
+        _tree: &widget::Tree,
+        _renderer: &mut Renderer,
+        _theme: &core::Theme,
+        _style: &renderer::Style,
+        _layout: layout::Layout,
+        _cursor: core::mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+    }
+}
+
+impl widget::Meta for Words {}
+
+/// A held button draws nothing new after the first frames. Each redraw still
+/// selects again, since the text may have scrolled under the pointer.
+#[test]
+fn a_held_button_does_not_redraw_without_end() {
+    let mut renderer = ();
+    let selected = Rc::new(Cell::new((0, Point::ORIGIN)));
+    let mut user_interface = UserInterface::build(
+        Words(selected.clone()),
+        Size::new(100.0, 100.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut messages = shell::Bus::new();
+    let mut send = |event: Event, at: Point| {
+        let (state, _) = user_interface.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[event],
+            core::mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut messages,
+        );
+        match state {
+            State::Updated { redraw_request, .. } => redraw_request,
+            State::Outdated => panic!("the interface is outdated"),
+        }
+    };
+    let redraw = || Event::Window(window::Event::RedrawRequested(Instant::now()));
+    let left = core::mouse::Button::Left;
+    let moved = |position| Event::Mouse(core::mouse::Event::CursorMoved { position });
+    let (first, second) = (Point::new(10.0, 10.0), Point::new(50.0, 10.0));
+
+    let pressed = Event::Mouse(core::mouse::Event::ButtonPressed(left));
+    assert_eq!(send(pressed, first), window::RedrawRequest::NextFrame);
+
+    for _ in 0..5 {
+        let (before, _) = selected.get();
+        assert_eq!(send(redraw(), first), window::RedrawRequest::Wait);
+        assert_eq!(selected.get(), (before + 1, first));
+    }
+
+    // Each move selects more, and that has to be drawn, once.
+    for at in [second, Point::new(70.0, 30.0), second] {
+        assert_eq!(send(moved(at), at), window::RedrawRequest::NextFrame);
+        assert_eq!(selected.get().1, at);
+        assert_eq!(send(redraw(), at), window::RedrawRequest::Wait);
+    }
+
+    let released = Event::Mouse(core::mouse::Event::ButtonReleased(left));
+    let before = selected.get();
+    assert_eq!(send(released, second), window::RedrawRequest::Wait);
+    assert_eq!(send(redraw(), second), window::RedrawRequest::Wait);
+    assert_eq!(send(moved(first), first), window::RedrawRequest::Wait);
+    assert_eq!(selected.get(), before);
 }

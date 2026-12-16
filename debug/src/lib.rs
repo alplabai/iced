@@ -7,6 +7,8 @@ use crate::futures::Subscription;
 
 pub use internal::Span;
 
+pub mod timing;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Metadata {
     pub name: &'static str,
