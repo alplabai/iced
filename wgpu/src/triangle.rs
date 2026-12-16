@@ -68,8 +68,12 @@ impl Storage {
             hash_map::Entry::Occupied(entry) => {
                 let upload = entry.into_mut();
 
-                if upload.version == cache.version() && upload.transformation != new_transformation
-                {
+                // The same meshes as uploaded: the same version of the very
+                // batch, not a clone of the cache holding other meshes.
+                let same_meshes =
+                    upload.version == cache.version() && Arc::ptr_eq(&upload.batch, cache.batch());
+
+                if same_meshes && upload.transformation != new_transformation {
                     // Only the transformation changed: the indices and the
                     // vertices are the same, only each mesh's uniforms move.
                     if !cache.is_empty() {
@@ -82,7 +86,7 @@ impl Storage {
                     }
 
                     upload.transformation = new_transformation;
-                } else if upload.version != cache.version() {
+                } else if !same_meshes || upload.transformation != new_transformation {
                     if !cache.is_empty() {
                         upload.layer.prepare(
                             device,
@@ -116,7 +120,7 @@ impl Storage {
                 let _ = entry.insert(Upload {
                     layer,
                     transformation: new_transformation,
-                    version: 0,
+                    version: cache.version(),
                     batch: cache.batch().clone(),
                 });
 
@@ -964,17 +968,7 @@ mod tests {
     /// and snap distance, so it was not drawn at all.
     #[test]
     fn a_mesh_with_infinite_clip_bounds_is_drawn() {
-        let Some(mut renderer) =
-            futures::executor::block_on(<crate::Renderer as crate::renderer::Headless>::new(
-                renderer::Settings::default(),
-                None,
-            ))
-        else {
-            assert!(
-                std::env::var_os("ICED_REQUIRE_GPU_TESTS").is_none(),
-                "no GPU adapter available, but ICED_REQUIRE_GPU_TESTS is set"
-            );
-            eprintln!("SKIPPED: no GPU adapter available");
+        let Some(mut renderer) = headless() else {
             return;
         };
 
@@ -1176,7 +1170,8 @@ mod tests {
         let _ = frame(&mut renderer, &cache, Transformation::IDENTITY);
         cache.update(meshes());
         let _ = crate::buffer::upload_stats::take();
-        let _ = frame(&mut renderer, &cache, Transformation::IDENTITY);
+        // A new version under a new transformation: everything again.
+        let _ = frame(&mut renderer, &cache, Transformation::translate(4.0, 2.5));
         let written = crate::buffer::upload_stats::take();
 
         let of = |label| written.get(label).copied().unwrap_or(0);
@@ -1190,5 +1185,36 @@ mod tests {
             of("iced_wgpu.triangle.gradient.vertex_buffer") > 0,
             "{written:?}"
         );
+    }
+
+    /// Two caches with one id and version but other meshes, such as clones
+    /// of one cache updated apart: the second is drawn with its own meshes,
+    /// not the first one's under its transformation.
+    #[test]
+    fn a_cache_with_other_meshes_under_the_same_id_is_uploaded_whole() {
+        let (Some(mut moved), Some(mut fresh)) = (headless(), headless()) else {
+            return;
+        };
+        let first = crate::graphics::mesh::Cache::new(meshes());
+        let mut other = first.clone();
+        other.update(std::sync::Arc::from(&meshes()[..2]));
+        let mut first = first;
+        first.update(meshes());
+        assert_eq!((first.id(), first.version()), (other.id(), other.version()));
+
+        let b = Transformation::translate(-7.75, 11.5);
+        let _ = frame(&mut moved, &first, Transformation::IDENTITY);
+        let _ = crate::buffer::upload_stats::take();
+        let picture = frame(&mut moved, &other, b);
+        let written = crate::buffer::upload_stats::take();
+
+        let expected = frame(
+            &mut fresh,
+            &crate::graphics::mesh::Cache::new(other.batch().clone()),
+            b,
+        );
+        assert!(picture == expected, "the other meshes are drawn");
+        let of = |label| written.get(label).copied().unwrap_or(0);
+        assert!(of("iced_wgpu.triangle.index_buffer") > 0, "{written:?}");
     }
 }
