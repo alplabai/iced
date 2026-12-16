@@ -1,6 +1,6 @@
 //! The events on their way to one subscription.
 use crate::core;
-use crate::core::{mouse, touch, window};
+use crate::core::{keyboard, mouse, touch, window};
 use crate::subscription::Event;
 
 use futures::stream::Stream;
@@ -167,6 +167,23 @@ fn merge(last: &mut Event, event: Event) -> Option<Event> {
 
             None
         }
+        // Steps of one kind add up: after a busy moment the view goes as
+        // far as the wheel went, in one step.
+        (
+            core::Event::Mouse(mouse::Event::WheelScrolled { delta }),
+            core::Event::Mouse(mouse::Event::WheelScrolled { delta: more }),
+        ) if same_unit(delta, more) => {
+            add_scroll(delta, more);
+
+            None
+        }
+        // A key held down repeats by itself: the newest repeat of the same
+        // key stands for those before it. A first press is never merged.
+        (waiting, new) if repeats_key(waiting, new) => {
+            *waiting = new.clone();
+
+            None
+        }
         // The same finger: where it is now counts.
         (
             core::Event::Touch(touch::Event::FingerMoved { id, position }),
@@ -186,6 +203,59 @@ fn merge(last: &mut Event, event: Event) -> Option<Event> {
             None
         }
         _ => Some(event),
+    }
+}
+
+/// Whether two wheel steps are both in lines or both in pixels.
+fn same_unit(a: &mouse::ScrollDelta, b: &mouse::ScrollDelta) -> bool {
+    matches!(
+        (a, b),
+        (
+            mouse::ScrollDelta::Lines { .. },
+            mouse::ScrollDelta::Lines { .. }
+        ) | (
+            mouse::ScrollDelta::Pixels { .. },
+            mouse::ScrollDelta::Pixels { .. }
+        )
+    )
+}
+
+/// Adds the wheel step `more` to `delta`, of the same unit.
+fn add_scroll(delta: &mut mouse::ScrollDelta, more: &mouse::ScrollDelta) {
+    let (mouse::ScrollDelta::Lines { x, y } | mouse::ScrollDelta::Pixels { x, y }) = delta;
+    let (mouse::ScrollDelta::Lines {
+        x: more_x,
+        y: more_y,
+    }
+    | mouse::ScrollDelta::Pixels {
+        x: more_x,
+        y: more_y,
+    }) = more;
+
+    *x += *more_x;
+    *y += *more_y;
+}
+
+/// Whether `new` is a repeat of the key whose repeat `waiting` is.
+fn repeats_key(waiting: &core::Event, new: &core::Event) -> bool {
+    match (waiting, new) {
+        (
+            core::Event::Keyboard(keyboard::Event::KeyPressed {
+                key,
+                physical_key,
+                location,
+                repeat: true,
+                ..
+            }),
+            core::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: new_key,
+                physical_key: new_physical_key,
+                location: new_location,
+                repeat: true,
+                ..
+            }),
+        ) => key == new_key && physical_key == new_physical_key && location == new_location,
+        _ => false,
     }
 }
 
@@ -218,6 +288,7 @@ fn repeats(event: &Event) -> bool {
                     core::Event::Mouse(mouse::Event::RawMotion { .. })
                         | core::Event::Touch(touch::Event::FingerMoved { .. })
                         | core::Event::Window(window::Event::RedrawRequested(_))
+                        | core::Event::Keyboard(keyboard::Event::KeyPressed { repeat: true, .. })
                 )
         }
         _ => false,
@@ -426,13 +497,13 @@ mod tests {
             event: moved(3.0),
             status: Status::Captured,
         });
-        // Every step of the wheel and every press counts.
+        // Every press counts; wheel steps in a row add up.
         sender.send(interaction(other, scrolled()));
         sender.send(interaction(other, scrolled()));
         sender.send(interaction(other, pressed()));
         sender.send(interaction(other, pressed()));
 
-        assert_eq!(taken(&mut receiver).len(), 7);
+        assert_eq!(taken(&mut receiver).len(), 6);
     }
 
     #[test]
@@ -482,8 +553,14 @@ mod tests {
         let window = window::Id::unique();
         let (sender, mut receiver) = queue();
 
-        for _ in 0..MANY {
-            sender.send(interaction(window, scrolled()));
+        // Wheel steps in lines and in pixels by turns: none adds up.
+        for n in 0..MANY {
+            let step = if n % 2 == 0 {
+                scrolled()
+            } else {
+                scrolled_by(mouse::ScrollDelta::Pixels { x: 0.0, y: 1.0 })
+            };
+            sender.send(interaction(window, step));
         }
 
         sender.send(interaction(window, moved(1.0)));
@@ -539,6 +616,102 @@ mod tests {
     }
 
     /// The reader sleeps on another thread and is woken by each event.
+    fn scrolled_by(delta: mouse::ScrollDelta) -> core::Event {
+        core::Event::Mouse(mouse::Event::WheelScrolled { delta })
+    }
+
+    fn key(name: &str, repeat: bool) -> core::Event {
+        let key = keyboard::Key::Character(name.into());
+        core::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: None,
+            repeat,
+        })
+    }
+
+    #[test]
+    fn wheel_steps_of_one_kind_add_up() {
+        let window = window::Id::unique();
+        let (sender, mut receiver) = queue();
+        let lines = |y| scrolled_by(mouse::ScrollDelta::Lines { x: 0.5, y });
+        let pixels = |y| scrolled_by(mouse::ScrollDelta::Pixels { x: 0.0, y });
+
+        for event in [
+            lines(1.0),
+            lines(2.0),
+            lines(-1.0),
+            pixels(10.0),
+            pixels(5.0),
+        ] {
+            sender.send(interaction(window, event));
+        }
+        sender.send(Event::Interaction {
+            window,
+            event: pixels(1.0),
+            status: Status::Captured,
+        });
+
+        assert_eq!(
+            taken(&mut receiver),
+            [
+                scrolled_by(mouse::ScrollDelta::Lines { x: 1.5, y: 2.0 }),
+                pixels(15.0),
+                pixels(1.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_held_key_repeats_once_while_waiting() {
+        let window = window::Id::unique();
+        let (sender, mut receiver) = queue();
+
+        for event in [
+            key("a", false),
+            key("a", true),
+            key("a", true),
+            key("a", true),
+            key("b", true),
+            key("b", true),
+            key("b", false),
+            key("b", false),
+        ] {
+            sender.send(interaction(window, event));
+        }
+
+        assert_eq!(
+            taken(&mut receiver),
+            [
+                key("a", false),
+                key("a", true),
+                key("b", true),
+                key("b", false),
+                key("b", false)
+            ]
+        );
+    }
+
+    #[test]
+    fn presses_and_releases_stay_apart() {
+        let window = window::Id::unique();
+        let (sender, mut receiver) = queue();
+
+        for event in [pressed(), pressed(), released(), released()] {
+            sender.send(interaction(window, event));
+        }
+
+        assert_eq!(
+            taken(&mut receiver),
+            [pressed(), pressed(), released(), released()]
+        );
+    }
+
     #[test]
     fn the_reader_is_woken() {
         let (sender, receiver) = queue();
