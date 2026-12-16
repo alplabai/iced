@@ -99,6 +99,9 @@ impl<T: bytemuck::Pod> Buffer<T> {
         )
         .copy_from_slice(&bytes[bytes_written..]);
 
+        #[cfg(any(test, feature = "upload-stats"))]
+        upload_stats::count(self.label, bytes.len());
+
         bytes.len()
     }
 
@@ -119,4 +122,25 @@ fn next_copy_size<T>(amount: usize) -> u64 {
 
     (((std::mem::size_of::<T>() * amount).next_power_of_two() as u64 + align_mask) & !align_mask)
         .max(wgpu::COPY_BUFFER_ALIGNMENT)
+}
+
+/// Bytes written to buffers, by buffer label: what each frame uploads. Kept
+/// per thread: buffers are written on the thread that prepares the frame.
+#[cfg(any(test, feature = "upload-stats"))]
+pub mod upload_stats {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    thread_local! {
+        static WRITTEN: RefCell<BTreeMap<&'static str, u64>> = const { RefCell::new(BTreeMap::new()) };
+    }
+
+    pub(crate) fn count(label: &'static str, bytes: usize) {
+        WRITTEN.with_borrow_mut(|written| *written.entry(label).or_default() += bytes as u64);
+    }
+
+    /// The bytes this thread wrote since its last call, by buffer label.
+    pub fn take() -> BTreeMap<&'static str, u64> {
+        WRITTEN.with_borrow_mut(std::mem::take)
+    }
 }
