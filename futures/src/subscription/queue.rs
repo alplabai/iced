@@ -236,7 +236,8 @@ fn add_scroll(delta: &mut mouse::ScrollDelta, more: &mouse::ScrollDelta) {
     *y += *more_y;
 }
 
-/// Whether `new` is a repeat of the key whose repeat `waiting` is.
+/// Whether `new` is a repeat of the key whose repeat `waiting` is, with the
+/// same modifiers held.
 fn repeats_key(waiting: &core::Event, new: &core::Event) -> bool {
     match (waiting, new) {
         (
@@ -244,6 +245,7 @@ fn repeats_key(waiting: &core::Event, new: &core::Event) -> bool {
                 key,
                 physical_key,
                 location,
+                modifiers,
                 repeat: true,
                 ..
             }),
@@ -251,10 +253,16 @@ fn repeats_key(waiting: &core::Event, new: &core::Event) -> bool {
                 key: new_key,
                 physical_key: new_physical_key,
                 location: new_location,
+                modifiers: new_modifiers,
                 repeat: true,
                 ..
             }),
-        ) => key == new_key && physical_key == new_physical_key && location == new_location,
+        ) => {
+            key == new_key
+                && physical_key == new_physical_key
+                && location == new_location
+                && modifiers == new_modifiers
+        }
         _ => false,
     }
 }
@@ -503,7 +511,17 @@ mod tests {
         sender.send(interaction(other, pressed()));
         sender.send(interaction(other, pressed()));
 
-        assert_eq!(taken(&mut receiver).len(), 6);
+        assert_eq!(
+            taken(&mut receiver),
+            [
+                moved(1.0),
+                moved(2.0),
+                moved(3.0),
+                scrolled_by(mouse::ScrollDelta::Lines { x: 0.0, y: 2.0 }),
+                pressed(),
+                pressed()
+            ]
+        );
     }
 
     #[test]
@@ -571,11 +589,15 @@ mod tests {
                 keyboard::Modifiers::default(),
             )),
         ));
+        // A key repeat is dropped like a move; a first press is kept.
+        sender.send(interaction(window, key("a", true)));
+        sender.send(interaction(window, key("a", false)));
 
         let events = taken(&mut receiver);
 
-        assert_eq!(events.len(), MANY + 2);
+        assert_eq!(events.len(), MANY + 3);
         assert_eq!(events[MANY], released());
+        assert_eq!(events[MANY + 2], key("a", false));
     }
 
     #[test]
@@ -615,7 +637,6 @@ mod tests {
         assert_eq!(reader.join().expect("the reader"), 0);
     }
 
-    /// The reader sleeps on another thread and is woken by each event.
     fn scrolled_by(delta: mouse::ScrollDelta) -> core::Event {
         core::Event::Mouse(mouse::Event::WheelScrolled { delta })
     }
@@ -712,6 +733,7 @@ mod tests {
         );
     }
 
+    /// The reader sleeps on another thread and is woken by each event.
     #[test]
     fn the_reader_is_woken() {
         let (sender, receiver) = queue();
