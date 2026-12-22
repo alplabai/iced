@@ -1135,7 +1135,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "cryoglyph"
 version = "0.1.0"
-source = "git+https://github.com/iced-rs/cryoglyph.git?rev=cf38ed5ea0cfe95270b31ced2910560a7fcc5003#cf38ed5ea0cfe95270b31ced2910560a7fcc5003"
+source = "git+https://github.com/iced-rs/cryoglyph.git?rev=17d6afa0e38909f27e0188c62eb32713209fcb6a#17d6afa0e38909f27e0188c62eb32713209fcb6a"
 dependencies = [
  "cosmic-text",
  "etagere",
@@ -3355,8 +3355,8 @@ checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "naga"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "arrayvec",
  "bit-set 0.10.0",
@@ -3380,8 +3380,8 @@ dependencies = [
 
 [[package]]
 name = "naga-types"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "hashbrown 0.17.1",
  "indexmap",
@@ -6509,8 +6509,8 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "wgpu"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -6538,8 +6538,8 @@ dependencies = [
 
 [[package]]
 name = "wgpu-core"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "arrayvec",
  "bit-set 0.10.0",
@@ -6572,40 +6572,40 @@ dependencies = [
 
 [[package]]
 name = "wgpu-core-deps-apple"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "wgpu-hal",
 ]
 
 [[package]]
 name = "wgpu-core-deps-emscripten"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "wgpu-hal",
 ]
 
 [[package]]
 name = "wgpu-core-deps-wasm"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "wgpu-hal",
 ]
 
 [[package]]
 name = "wgpu-core-deps-windows-linux-android"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "wgpu-hal",
 ]
 
 [[package]]
 name = "wgpu-hal"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -6659,8 +6659,8 @@ dependencies = [
 
 [[package]]
 name = "wgpu-naga-bridge"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "naga",
  "wgpu-types",
@@ -6668,8 +6668,8 @@ dependencies = [
 
 [[package]]
 name = "wgpu-types"
-version = "30.0.1"
-source = "git+https://github.com/alplabai/wgpu.git?rev=e738655e169b416fb53c31e3ceb9581d1a63035e#e738655e169b416fb53c31e3ceb9581d1a63035e"
+version = "30.0.2"
+source = "git+https://github.com/alplabai/wgpu.git?rev=4d0faadf7160b8afe011fbf16dd80dac720146d6#4d0faadf7160b8afe011fbf16dd80dac720146d6"
 dependencies = [
  "bitflags",
  "bytemuck",
