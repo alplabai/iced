@@ -10,13 +10,14 @@ Merges upstream iced-rs/iced `master` at `1778a675d` (7 commits past `98bd48fe0`
 
 - wgpu: `alplabai/wgpu` branch `iced-signex-v30.0.2` at `4d0faadf`, which is tag `v30.0.2` plus the unchanged `DXGI_SCALING_NONE` commit of #132. The old branch `iced-signex` (`e738655e`) stays, because released tags and Signex pin it. What matters here: a buffer that is still mapped when its device is lost no longer has its memory freed under the mapping (#48); a surface that returns no texture, such as an occluded window, no longer leaks an id per attempt (gfx-rs/wgpu#10184); and on macOS an sRGB surface sets its color space explicitly (gfx-rs/wgpu#10780).
 - Behaviour change (macOS): `SurfaceColorSpace::Auto`, which the compositor uses, resolves to sRGB for 8-bit formats, so the system now color-manages the window. On a wide-gamut display colors that looked oversaturated are shown as sRGB.
-- wgpu 31 is not taken: it has no `SurfaceScalingMode` (gfx-rs/wgpu#10196 is still open, see #156), and upstream iced and cryoglyph are on wgpu 30.
+- Behaviour change (browser WebGPU only): wgpu now reports `PreMultiplied` for canvas surfaces and the compositor picks it, so a background color with alpha below 1 shows the page behind the canvas.
+- wgpu 31 is not taken: it has no `SurfaceScalingMode` (gfx-rs/wgpu#10196 is still open, see #156), and upstream iced is on wgpu 30. cryoglyph moves to 31 in the commit after the one pinned here (`935eac42`), so do not bump it past `17d6afa0` before wgpu.
 - 1778a675d: cryoglyph copies the glyph atlas on the GPU when it grows, instead of rasterizing and uploading every cached glyph again.
 - 21784497e: the wgpu image cache trims before it receives finished work, so an image is not trimmed right after it arrives.
 - 2603a80a0: `slider` and `vertical_slider` keyboard and wheel steps start at the start of the range, not at zero.
 - 280cd8f8a: the picked pane of a `pane_grid` is clipped where it is drawn.
 - c2cf7905a: `keyed::Column::from_vecs` asserts one key per child, as the fork already did (#8, #9). The fork takes the upstream message; its own test in `widget/tests/keyed_column.rs` stays and expects that text.
-- a28967fc7: every crate and example inherits the workspace lints. 71f602edc: comment typos.
+- a28967fc7: the upstream crates and examples inherit the workspace lints (the fork-only examples `custom_cursor`, `native_menu`, `resizing` and `title_bar` do not yet). 71f602edc: comment typos.
 
 ## Upstream sync 2026-11-21 (signex-v0.15.0-alpha.9)
 
@@ -139,7 +140,7 @@ Verification (this batch):
 ## Skipped
 
 - [#3536](https://github.com/iced-rs/iced/pull/3536): rebuild a `Component` after its overlay changes its state; upstream master already fixes it in `bbd4c2601` (same line in `widget/src/component.rs`, with `Diff::Perform` plus a limits reset), which arrives with the `master` to `dev` sync. Until that sync merges, `dev` keeps the overlay bug.
-- [#3462](https://github.com/iced-rs/iced/pull/3462): `keyed::Column::from_vecs` length check; `from_vecs` here already asserts one key per child.
+- [#3462](https://github.com/iced-rs/iced/pull/3462): `keyed::Column::from_vecs` length check; `from_vecs` here already asserted one key per child. Upstream merged it, and it arrived with the 2026-12-22 sync.
 - [#3315](https://github.com/iced-rs/iced/pull/3315): selectable text; conflicts with the different text-selection design already in the tree (13 files).
 - [#3227](https://github.com/iced-rs/iced/pull/3227): text_editor drag on double/triple click; behavior already present in `core/src/text/editor.rs`.
 - [#1542](https://github.com/iced-rs/iced/pull/1542): window drag-resize; the touched files no longer exist after the winit restructure.
