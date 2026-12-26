@@ -22,6 +22,7 @@ pub use iced_debug as debug;
 use iced_debug::core::window::MonitorIndex;
 use iced_debug::core::window::MonitorList;
 use iced_debug::core::window::PositionOnMonitor;
+use iced_debug::timing;
 pub use iced_program as program;
 pub use iced_runtime as runtime;
 pub use program::core;
@@ -221,6 +222,12 @@ where
             window_id: winit::window::WindowId,
             event: winit::event::WindowEvent,
         ) {
+            if timing::is_listening()
+                && let Some(input) = conversion::timed_input(&event)
+            {
+                timing::tell(|| timing::Moment::Arrived(input));
+            }
+
             #[cfg(target_os = "windows")]
             let is_move_or_resize = matches!(
                 event,
@@ -989,9 +996,11 @@ async fn run_instance<P>(
                             let ui = user_interfaces.remove(&id).expect("Remove user interface");
 
                             let layout_span = debug::layout(id);
+                            let layout_watch = timing::Watch::start(timing::Stage::Layout);
                             let _ = user_interfaces
                                 .insert(id, ui.relayout(logical_size, &mut window.renderer));
                             layout_span.finish();
+                            layout_watch.stop();
                         }
 
                         let redraw_event = core::Event::Window(window::Event::RedrawRequested(
@@ -1008,6 +1017,9 @@ async fn run_instance<P>(
 
                         let state = loop {
                             let message_count = messages.len();
+                            // Only the widgets' own work: the update, view and
+                            // layout this loop may run are told apart.
+                            let interact_watch = timing::Watch::start(timing::Stage::Interact);
                             let (state, _) = interface.update(
                                 &window.raw,
                                 &window.waker,
@@ -1016,6 +1028,7 @@ async fn run_instance<P>(
                                 &mut window.renderer,
                                 &mut messages,
                             );
+                            interact_watch.stop();
 
                             if redraw_count >= 2 {
                                 log::warn!(
@@ -1121,11 +1134,13 @@ async fn run_instance<P>(
                                         user_interfaces.remove(&id).expect("Remove user interface");
 
                                     let layout_span = debug::layout(id);
+                                    let layout_watch = timing::Watch::start(timing::Stage::Layout);
                                     let _ = user_interfaces.insert(
                                         id,
                                         ui.relayout(logical_size, &mut window.renderer),
                                     );
                                     layout_span.finish();
+                                    layout_watch.stop();
                                 }
 
                                 interface = user_interfaces.get_mut(&id).unwrap();
@@ -1134,6 +1149,7 @@ async fn run_instance<P>(
                         interact_span.finish();
 
                         let draw_span = debug::draw(id);
+                        let draw_watch = timing::Watch::start(timing::Stage::Draw);
                         interface.draw(
                             &mut window.renderer,
                             window.state.theme(),
@@ -1143,6 +1159,7 @@ async fn run_instance<P>(
                             cursor,
                         );
                         draw_span.finish();
+                        draw_watch.stop();
 
                         if let user_interface::State::Updated {
                             redraw_request,
@@ -1170,6 +1187,7 @@ async fn run_instance<P>(
                         window.draw_preedit();
 
                         let present_span = debug::present(id);
+                        let present_watch = timing::Watch::start(timing::Stage::Present);
                         match current_compositor.present(
                             &mut window.renderer,
                             &mut window.surface,
@@ -1179,6 +1197,8 @@ async fn run_instance<P>(
                         ) {
                             Ok(()) => {
                                 present_span.finish();
+                                present_watch.stop();
+                                timing::tell(|| timing::Moment::Presented);
                             }
                             Err(error) => match error {
                                 compositor::SurfaceError::OutOfMemory => {
@@ -1413,9 +1433,11 @@ async fn run_instance<P>(
                         }
 
                         let mut uis_stale = false;
+                        let mut redraws = false;
 
                         for (id, window) in window_manager.iter_mut() {
                             let interact_span = debug::interact(id);
+                            let interact_watch = timing::Watch::start(timing::Stage::Interact);
                             let mut window_events = vec![];
 
                             events.retain(|(window_id, event)| {
@@ -1458,6 +1480,10 @@ async fn run_instance<P>(
                                     #[cfg(not(feature = "unconditional-rendering"))]
                                     window.request_redraw(_redraw_request);
 
+                                    // A frame now or later, as an animation asks.
+                                    redraws |= cfg!(feature = "unconditional-rendering")
+                                        || _redraw_request != window::RedrawRequest::Wait;
+
                                     run_clipboard(
                                         &mut proxy,
                                         &mut clipboard,
@@ -1479,6 +1505,7 @@ async fn run_instance<P>(
                             }
 
                             interact_span.finish();
+                            interact_watch.stop();
                         }
 
                         for (id, event) in events.drain(..) {
@@ -1490,6 +1517,8 @@ async fn run_instance<P>(
                         }
 
                         if !messages.is_empty() || uis_stale {
+                            redraws = true;
+
                             let cached_interfaces: FxHashMap<_, _> =
                                 ManuallyDrop::into_inner(user_interfaces)
                                     .into_iter()
@@ -1537,6 +1566,8 @@ async fn run_instance<P>(
                             }
                         }
 
+                        timing::tell(|| timing::Moment::Handled { redraws });
+
                         if let Some(redraw_at) = window_manager.redraw_at() {
                             let _ = control_sender
                                 .start_send(Control::ChangeFlow(ControlFlow::WaitUntil(redraw_at)));
@@ -1567,12 +1598,16 @@ where
     P::Theme: theme::Base,
 {
     let view_span = debug::view(id);
+    let view_watch = timing::Watch::start(timing::Stage::View);
     let view = program.view(id);
     view_span.finish();
+    view_watch.stop();
 
     let layout_span = debug::layout(id);
+    let layout_watch = timing::Watch::start(timing::Stage::Layout);
     let user_interface = UserInterface::build(view, size, cache, renderer);
     layout_span.finish();
+    layout_watch.stop();
 
     user_interface
 }
@@ -1589,6 +1624,7 @@ where
 {
     use futures::futures;
 
+    let watch = timing::Watch::start(timing::Stage::Update);
     let mut actions = Vec::new();
     let mut outputs = Vec::new();
 
@@ -1634,6 +1670,8 @@ where
     if let Some(reason) = native_menu.sync(|| program.menu(), proxy) {
         runtime.broadcast(menu_failed(reason));
     }
+
+    watch.stop();
 
     actions
 }
