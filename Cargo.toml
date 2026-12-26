@@ -209,14 +209,13 @@ bytemuck = { version = "1.0", features = ["derive"] }
 bytes = "1.6"
 cargo-hot = { version = "0.1", package = "cargo-hot-protocol" }
 cosmic-text = { git = "https://github.com/hecrj/cosmic-text.git", rev = "6adc2364289fd241daed751948a03d0aea5a31ca" }
-cryoglyph = { git = "https://github.com/iced-rs/cryoglyph.git", rev = "cf38ed5ea0cfe95270b31ced2910560a7fcc5003" }
+cryoglyph = { git = "https://github.com/iced-rs/cryoglyph.git", rev = "17d6afa0e38909f27e0188c62eb32713209fcb6a" }
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 glam = "0.33.2"
 guillotiere = "0.6"
 half = "2.2"
 image = { version = "0.25", default-features = false }
 kamadak-exif = "0.6"
-kurbo = "0.13"
 lilt = "0.8"
 log = "0.4"
 lyon = "1.0"
@@ -290,20 +289,20 @@ useless_conversion = "deny"
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "forbid"
 
-# Fork: wgpu 30.0.1 with DX12 window swapchains on `DXGI_SCALING_NONE`, so the
+# Fork: wgpu 30.0.2 with DX12 window swapchains on `DXGI_SCALING_NONE`, so the
 # last frame is not stretched while a window resizes (#132). The whole wgpu
 # family comes from the same rev, so the crates agree on one copy of each.
 # `[patch]` only applies to the root workspace: applications pinning this fork
 # (Signex) need the same entries.
 [patch.crates-io]
-naga = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-naga-types = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-core = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-core-deps-apple = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-core-deps-emscripten = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-core-deps-wasm = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-hal = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-naga-bridge = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
-wgpu-types = { git = "https://github.com/alplabai/wgpu.git", rev = "e738655e169b416fb53c31e3ceb9581d1a63035e" }
+naga = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+naga-types = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-core = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-core-deps-apple = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-core-deps-emscripten = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-core-deps-wasm = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-core-deps-windows-linux-android = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-hal = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-naga-bridge = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }
+wgpu-types = { git = "https://github.com/alplabai/wgpu.git", rev = "4d0faadf7160b8afe011fbf16dd80dac720146d6" }

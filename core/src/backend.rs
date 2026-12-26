@@ -14,7 +14,7 @@ pub enum Backend {
     Best,
     /// Hardware accelerated graphics backend with the given [`Api`].
     Hardware(Api),
-    /// Sofware graphics backend; quite slower than hardware-based backends, but more compatible.
+    /// Software graphics backend; quite slower than hardware-based backends, but more compatible.
     Software,
     /// A custom rendering backend with the given name.
     Custom(String),
@@ -122,6 +122,21 @@ impl fmt::Display for Api {
             Api::WebGPU => "WebGPU",
         })
     }
+}
+
+/// The kind of device a graphics backend draws with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicsDevice {
+    /// A graphics card with its own memory.
+    Discrete,
+    /// A graphics processor that shares its memory with the CPU.
+    Integrated,
+    /// A graphics processor provided by a virtual machine.
+    Virtual,
+    /// The CPU: a software renderer, or a software graphics driver (e.g. llvmpipe or WARP).
+    Software,
+    /// The kind of device is not known.
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Copy, Default)]
