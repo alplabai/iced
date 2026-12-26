@@ -1188,6 +1188,15 @@ async fn run_instance<P>(
                                 compositor::SurfaceError::DeviceLost => {
                                     present_span.finish();
 
+                                    if !window.is_device_lost {
+                                        window.is_device_lost = true;
+
+                                        events.push((
+                                            id,
+                                            core::Event::Window(window::Event::GraphicsDeviceLost),
+                                        ));
+                                    }
+
                                     // The device cannot recover and recreating the surface
                                     // will not help. Skip the frame without requesting a
                                     // redraw, so the loop does not spin.
@@ -2320,6 +2329,10 @@ fn run_action<'a, P, C>(
                     window.renderer = new_compositor.create_renderer(*renderer_settings);
                     window.surface = new_compositor.create_surface(window.raw.clone());
                     window.configure_surface(&mut new_compositor);
+
+                    // A new device: a later loss must be reported again.
+                    window.is_device_lost = false;
+                    window.surface_error_at = None;
 
                     window
                 });

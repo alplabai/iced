@@ -395,6 +395,7 @@ where
                 surface,
                 surface_version,
                 surface_error_at: None,
+                is_device_lost: false,
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
                 cursor_grab: CursorGrab::None,
@@ -519,6 +520,8 @@ where
     pub surface: C::Surface,
     pub surface_version: u64,
     pub surface_error_at: Option<Instant>,
+    /// Whether `window::Event::GraphicsDeviceLost` was already emitted.
+    pub is_device_lost: bool,
     pub renderer: P::Renderer,
     pub redraw_at: Option<Instant>,
     frame_clock: FrameClock,
