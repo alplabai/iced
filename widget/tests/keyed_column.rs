@@ -122,7 +122,7 @@ fn unchanged_keys_keep_state() {
 }
 
 #[test]
-#[should_panic(expected = "exactly one key per child")]
+#[should_panic(expected = "keyed column must have one key per child")]
 fn from_vecs_panics_on_length_mismatch() {
     let _ = keyed::Column::<char, Probe>::from_vecs(vec!['a', 'b'], vec![Probe(1)]);
 }
