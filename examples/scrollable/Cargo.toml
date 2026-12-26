@@ -11,3 +11,6 @@ iced.features = ["debug"]
 
 [features]
 animations = ["iced/animations"]
+
+[lints]
+workspace = true

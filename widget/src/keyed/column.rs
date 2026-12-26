@@ -59,12 +59,13 @@ where
     /// call [`Column::width`] or [`Column::height`] accordingly.
     ///
     /// # Panics
-    /// Panics if `keys` and `children` have different lengths.
+    ///
+    /// Panics if the number of keys does not match the number of children.
     pub fn from_vecs(keys: Vec<Key>, children: Vec<W>) -> Self {
         assert_eq!(
             keys.len(),
             children.len(),
-            "keyed::Column::from_vecs requires exactly one key per child"
+            "keyed column must have one key per child"
         );
 
         Self {
@@ -403,5 +404,16 @@ where
             translation,
             window,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "keyed column must have one key per child")]
+    fn from_vecs_rejects_mismatched_lengths() {
+        let _ = Column::<u8, crate::Text<'_>>::from_vecs(vec![], vec![crate::text("hello")]);
     }
 }

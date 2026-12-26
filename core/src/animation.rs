@@ -134,7 +134,7 @@ where
         self.raw.animate(f, at)
     }
 
-    /// Retuns the current state of the [`Animation`].
+    /// Returns the current state of the [`Animation`].
     pub fn value(&self) -> T {
         self.raw.value
     }
